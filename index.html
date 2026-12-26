@@ -308,6 +308,18 @@ audio.media-preview{width:100%;max-height:none;border:none;background:transparen
 @media (min-width:900px){
   .desktop-split{display:grid;grid-template-columns:1.4fr 1fr;gap:16px;align-items:start}
 }
+
+/* ===== Upgraded Batch Mode CSS ===== */
+.batch-stats-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}
+.batch-stat-card{background:var(--panel-raised);border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px 12px;text-align:center}
+.batch-stat-card .bsc-val{display:block;font-family:var(--mono);font-size:16px;font-weight:700;color:var(--accent-hi)}
+.batch-stat-card .bsc-lbl{font-size:11px;color:var(--text-faint)}
+.batch-toolbar{display:flex;align-items:center;justify-content:space-between;margin:12px 0 8px}
+.batch-drawer{background:var(--bg-0);border:1px solid var(--border-soft);border-radius:var(--radius-sm);margin-top:8px;padding:10px;font-size:11px}
+.batch-drawer pre{max-height:260px;overflow-y:auto;white-space:pre-wrap;word-break:break-all;color:var(--text-dim);font-family:var(--mono);padding:8px;background:var(--panel);border-radius:4px;margin-top:6px}
+.b-inspect-btn{margin-left:auto;font-size:10px;padding:3px 8px;border-radius:4px}
+.mini-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+
 </style>
 </head>
 <body>
@@ -485,22 +497,54 @@ audio.media-preview{width:100%;max-height:none;border:none;background:transparen
           <textarea class="input" id="batch-urls" rows="5" placeholder="https://api.ipify.org?format=json&#10;https://picsum.photos/300/200&#10;https://httpbin.org/get"></textarea>
         </div>
         <div class="field-row" style="margin-top:13px">
-          <div class="field" style="flex:1;min-width:110px"><label>Repeat</label><input class="input" type="number" id="batch-repeat" value="1" min="1" step="1" /></div>
-          <div class="field" style="flex:1;min-width:110px"><label>Delay (ms)</label><input class="input" type="number" id="batch-delay" value="500" min="0" step="50" /></div>
-          <div class="field" style="flex:1;min-width:120px"><label>Mode</label>
+          <div class="field" style="flex:1;min-width:90px"><label>Repeat</label><input class="input" type="number" id="batch-repeat" value="1" min="1" step="1" /></div>
+          <div class="field" style="flex:1;min-width:90px"><label>Delay (ms)</label><input class="input" type="number" id="batch-delay" value="200" min="0" step="50" /></div>
+          <div class="field" style="flex:1;min-width:110px"><label>Concurrency</label>
+            <select class="input" id="batch-concurrency">
+              <option value="1">1 (Sequential)</option>
+              <option value="3" selected>3 (Parallel)</option>
+              <option value="5">5 (Turbo)</option>
+              <option value="10">10 (Max)</option>
+            </select>
+          </div>
+          <div class="field" style="flex:1;min-width:110px"><label>Mode</label>
             <select class="input" id="batch-mode">
               <option value="auto">auto</option><option value="text">text</option>
               <option value="json">json</option><option value="base64">base64</option><option value="stream">stream</option>
             </select>
           </div>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:13px">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:13px;align-items:center">
           <button class="btn btn-primary" id="batch-run">Run Batch</button>
           <button class="btn btn-ghost" id="batch-cancel" style="display:none">Cancel</button>
+          <button class="btn btn-ghost" id="batch-retry" style="display:none">🔄 Retry Failed</button>
           <button class="btn btn-ghost" id="batch-export-json">Export JSON</button>
           <button class="btn btn-ghost" id="batch-export-csv">Export CSV</button>
+          <button class="btn btn-ghost" id="batch-download-media" style="display:none">📦 Save All Outputs</button>
         </div>
         <div class="progress" id="batch-progress-wrap" style="display:none"><div class="progress-fill" id="batch-progress-fill"></div></div>
+
+        <!-- Live Analytics KPI bar -->
+        <div class="batch-stats-bar" id="batch-stats-bar" style="display:none">
+          <div class="batch-stat-card"><span class="bsc-val" id="bsc-total">0</span><span class="bsc-lbl">Total Requests</span></div>
+          <div class="batch-stat-card"><span class="bsc-val" id="bsc-success">0%</span><span class="bsc-lbl">Success Rate</span></div>
+          <div class="batch-stat-card"><span class="bsc-val" id="bsc-latency">0ms</span><span class="bsc-lbl">Avg Latency</span></div>
+          <div class="batch-stat-card"><span class="bsc-val" id="bsc-bytes">0 B</span><span class="bsc-lbl">Transferred</span></div>
+        </div>
+
+        <!-- Filter & Search Toolbar -->
+        <div class="batch-toolbar" id="batch-toolbar" style="display:none">
+          <div style="display:flex;gap:6px;flex-wrap:wrap" id="batch-filter-chips">
+            <button class="mini-btn active" data-bfilter="all" id="bf-all">All (<span id="bfc-all">0</span>)</button>
+            <button class="mini-btn" data-bfilter="ok" id="bf-ok">✅ Success (<span id="bfc-ok">0</span>)</button>
+            <button class="mini-btn" data-bfilter="bad" id="bf-bad">❌ Failed (<span id="bfc-bad">0</span>)</button>
+            <button class="mini-btn" data-bfilter="media" id="bf-media">🖼️ Media (<span id="bfc-media">0</span>)</button>
+          </div>
+          <div style="flex:1;min-width:180px;margin-left:auto">
+            <input class="input" id="batch-search" placeholder="🔍 Filter results by URL or status..." style="padding:4px 10px;font-size:12px;height:30px;width:100%" />
+          </div>
+        </div>
+
         <div class="batch-results" id="batch-results"></div>
       </div>
     </div>
@@ -1193,40 +1237,349 @@ $("#pg-selftest").addEventListener("click", async ()=>{
   }
 });
 
-/* ==================== Batch ==================== */
-let batchAbort=null,lastBatch=[];
-$("#batch-run").addEventListener("click",async()=>{
-  const base=$("#batch-urls").value.split("\n").map(u=>u.trim()).filter(Boolean);
-  if(!base.length){ toast("Enter at least one URL","warn"); return; }
-  const repeat=Math.max(1,parseInt($("#batch-repeat").value,10)||1);
-  const urls=[]; for(let r=0;r<repeat;r++) for(const u of base) urls.push(u);
-  const delay=parseInt($("#batch-delay").value,10)||500; const mode=$("#batch-mode").value;
-  const runBtn=$("#batch-run"),cancelBtn=$("#batch-cancel"),pw=$("#batch-progress-wrap"),pf=$("#batch-progress-fill"),resDiv=$("#batch-results");
-  runBtn.disabled=true; cancelBtn.style.display="inline-flex"; pw.style.display="block"; pf.style.width="0%"; resDiv.innerHTML=""; lastBatch=[];
-  batchAbort=new AbortController();
-  for(let i=0;i<urls.length;i++){ if(batchAbort.signal.aborted) break; const target=urls[i]; const t0=performance.now(); let status=0,size=0,elapsed=0,ctype="";
-    try{
-      const res=await fetch("/api/proxy?"+new URLSearchParams({url:target,mode}),{signal:batchAbort.signal});
-      status=res.status; elapsed=Math.round(performance.now()-t0); ctype=(res.headers.get("content-type")||"").toLowerCase();
-      const isMedia=/^(image|video|audio)\//.test(ctype);
-      let blob=null,objUrl=null;
-      if(isMedia){ blob=await res.blob(); size=blob.size; objUrl=URL.createObjectURL(blob); }
-      else { const buf=await res.arrayBuffer(); size=buf.byteLength; }
-      const isOk=status>=200&&status<300; lastBatch.push({url:target,status,elapsed_ms:elapsed,size_bytes:size,content_type:ctype});
-      const row=document.createElement("div"); row.className="batch-row"+(isMedia?" batch-hasmedia":"");
-      const kind=isMedia?ctype.split("/")[0]:"";
-      row.innerHTML=`<div class="b-head"><span class="b-status ${isOk?'ok':'bad'}">${status}</span>${kind?`<span class="b-kind">${esc(kind)}</span>`:""}<span class="b-url" title="${esc(target)}">${esc(target)}</span><span style="color:var(--text-faint)">${elapsed}ms</span><span style="color:var(--text-faint)">${fmtBytes(size)}</span></div>${isMedia?`<div class="b-media"></div>`:""}`;
-      if(isMedia&&objUrl){ const box=row.querySelector(".b-media"); if(kind==="image") box.innerHTML=`<img src="${objUrl}" loading="lazy" alt=""/>`; else if(kind==="video") box.innerHTML=`<video src="${objUrl}" controls preload="none"></video>`; else if(kind==="audio") box.innerHTML=`<audio src="${objUrl}" controls preload="none"></audio>`; }
-      resDiv.appendChild(row);
-    }catch(err){ status=err.name==="AbortError"?499:502; elapsed=Math.round(performance.now()-t0); const isOk=status>=200&&status<300; lastBatch.push({url:target,status,elapsed_ms:elapsed,size_bytes:0}); const row=document.createElement("div"); row.className="batch-row"; row.innerHTML=`<span class="b-status ${isOk?'ok':'bad'}">${status}</span><span class="b-url" title="${esc(target)}">${esc(target)}</span><span style="color:var(--text-faint)">${elapsed}ms</span>`; resDiv.appendChild(row); }
-    pf.style.width=Math.round(((i+1)/urls.length)*100)+"%";
-    if(i<urls.length-1&&delay>0) await new Promise(r=>setTimeout(r,delay));
+/* ==================== Batch (Upgraded v2) ==================== */
+let batchAbort = null, lastBatch = [], currentFilter = "all", currentSearch = "";
+
+function updateBatchStats() {
+  const bar = $("#batch-stats-bar");
+  const toolbar = $("#batch-toolbar");
+  if (!lastBatch.length) {
+    if (bar) bar.style.display = "none";
+    if (toolbar) toolbar.style.display = "none";
+    return;
   }
-  runBtn.disabled=false; cancelBtn.style.display="none"; batchAbort=null; toast("Batch finished","ok");
+  if (bar) bar.style.display = "grid";
+  if (toolbar) toolbar.style.display = "flex";
+
+  const total = lastBatch.length;
+  const oks = lastBatch.filter(r => r.isOk).length;
+  const bads = total - oks;
+  const medias = lastBatch.filter(r => r.isMedia).length;
+  const rate = total ? Math.round((oks / total) * 100) : 0;
+  const avgLat = total ? Math.round(lastBatch.reduce((acc, r) => acc + (r.elapsed_ms || 0), 0) / total) : 0;
+  const totalBytes = lastBatch.reduce((acc, r) => acc + (r.size_bytes || 0), 0);
+
+  if ($("#bsc-total")) $("#bsc-total").textContent = total;
+  if ($("#bsc-success")) {
+    $("#bsc-success").textContent = rate + "%";
+    $("#bsc-success").style.color = rate >= 90 ? "var(--accent-ok)" : (rate >= 50 ? "var(--accent-warn)" : "var(--accent-bad)");
+  }
+  if ($("#bsc-latency")) $("#bsc-latency").textContent = avgLat + "ms";
+  if ($("#bsc-bytes")) $("#bsc-bytes").textContent = fmtBytes(totalBytes);
+
+  // Filter chips count
+  if ($("#bfc-all")) $("#bfc-all").textContent = total;
+  if ($("#bfc-ok")) $("#bfc-ok").textContent = oks;
+  if ($("#bfc-bad")) $("#bfc-bad").textContent = bads;
+  if ($("#bfc-media")) $("#bfc-media").textContent = medias;
+
+  // Retry button
+  const retryBtn = $("#batch-retry");
+  if (retryBtn) {
+    if (bads > 0) {
+      retryBtn.style.display = "inline-flex";
+      retryBtn.textContent = `🔄 Retry Failed (${bads})`;
+    } else {
+      retryBtn.style.display = "none";
+    }
+  }
+  const dlMediaBtn = $("#batch-download-media");
+  if (dlMediaBtn) dlMediaBtn.style.display = total > 0 ? "inline-flex" : "none";
+}
+
+function renderBatchRow(item) {
+  const row = document.createElement("div");
+  row.className = "batch-row" + (item.isMedia ? " batch-hasmedia" : "");
+  row.dataset.status = item.status;
+  row.dataset.isOk = item.isOk ? "1" : "0";
+  row.dataset.isMedia = item.isMedia ? "1" : "0";
+  row.dataset.url = item.url.toLowerCase();
+
+  const kind = item.isMedia ? item.content_type.split("/")[0] : "";
+  const headerHtml = `
+    <div class="b-head">
+      <span class="b-status ${item.isOk ? 'ok' : 'bad'}">${item.status}</span>
+      ${kind ? `<span class="b-kind">${esc(kind)}</span>` : ""}
+      <span class="b-url" title="${esc(item.url)}">${esc(item.url)}</span>
+      <span style="color:var(--text-faint)">${item.elapsed_ms}ms</span>
+      <span style="color:var(--text-faint)">${fmtBytes(item.size_bytes)}</span>
+      <button class="mini-btn b-inspect-btn" data-toggle-drawer>👁️ Output</button>
+    </div>
+    ${item.isMedia ? `<div class="b-media"></div>` : ""}
+    <div class="batch-drawer" style="display:none">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="color:var(--text-faint)">Content-Type: <code>${esc(item.content_type || 'unknown')}</code></span>
+        <div style="display:flex;gap:6px">
+          <button class="mini-btn b-copy-btn">📋 Copy</button>
+          <button class="mini-btn b-save-btn">💾 Save</button>
+        </div>
+      </div>
+      <pre><code>${esc(item.output_text ? (item.output_text.length > 5000 ? item.output_text.slice(0, 5000) + '... (truncated)' : item.output_text) : '(no body)')}</code></pre>
+    </div>
+  `;
+  row.innerHTML = headerHtml;
+
+  if (item.isMedia && item.objUrl) {
+    const box = row.querySelector(".b-media");
+    if (kind === "image") box.innerHTML = `<img src="${item.objUrl}" loading="lazy" alt=""/>`;
+    else if (kind === "video") box.innerHTML = `<video src="${item.objUrl}" controls preload="none"></video>`;
+    else if (kind === "audio") box.innerHTML = `<audio src="${item.objUrl}" controls preload="none"></audio>`;
+  }
+
+  // Toggle drawer
+  const drawer = row.querySelector(".batch-drawer");
+  const toggleBtn = row.querySelector("[data-toggle-drawer]");
+  toggleBtn.addEventListener("click", () => {
+    const open = drawer.style.display !== "none";
+    drawer.style.display = open ? "none" : "block";
+    toggleBtn.textContent = open ? "👁️ Output" : "▲ Hide";
+  });
+
+  // Copy button
+  const copyBtn = row.querySelector(".b-copy-btn");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", () => {
+      navigator.clipboard.writeText(item.output_text || "").then(() => {
+        copyBtn.textContent = "Copied!";
+        setTimeout(() => { copyBtn.textContent = "📋 Copy"; }, 1500);
+      });
+    });
+  }
+
+  // Save button
+  const saveBtn = row.querySelector(".b-save-btn");
+  if (saveBtn) {
+    saveBtn.addEventListener("click", () => {
+      const ext = item.isMedia ? (kind === "image" ? "jpg" : (kind === "video" ? "mp4" : "mp3")) : "txt";
+      const blob = item.blob || new Blob([item.output_text || ""], { type: item.content_type || "text/plain" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `response-${Date.now()}.${ext}`;
+      a.click();
+    });
+  }
+
+  applyFilterToRow(row);
+  return row;
+}
+
+function applyFilterToRow(row) {
+  const isOk = row.dataset.isOk === "1";
+  const isMedia = row.dataset.isMedia === "1";
+  const url = row.dataset.url;
+
+  let passFilter = true;
+  if (currentFilter === "ok" && !isOk) passFilter = false;
+  if (currentFilter === "bad" && isOk) passFilter = false;
+  if (currentFilter === "media" && !isMedia) passFilter = false;
+
+  let passSearch = true;
+  if (currentSearch && !url.includes(currentSearch) && !row.dataset.status.includes(currentSearch)) {
+    passSearch = false;
+  }
+
+  row.style.display = (passFilter && passSearch) ? "flex" : "none";
+}
+
+function applyFilters() {
+  const rows = document.querySelectorAll("#batch-results .batch-row");
+  rows.forEach(applyFilterToRow);
+}
+
+// Concurrency queue runner
+async function runWithPool(tasks, concurrency, abortSignal) {
+  let index = 0;
+  const results = new Array(tasks.length);
+  const workers = Array.from({ length: Math.min(concurrency, tasks.length) }, async () => {
+    while (index < tasks.length) {
+      if (abortSignal && abortSignal.aborted) break;
+      const i = index++;
+      results[i] = await tasks[i]();
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+async function executeBatchRun(urlsList) {
+  const delay = parseInt($("#batch-delay").value, 10) || 0;
+  const mode = $("#batch-mode").value;
+  const concurrency = parseInt($("#batch-concurrency")?.value || "3", 10);
+  const runBtn = $("#batch-run"), cancelBtn = $("#batch-cancel"), pw = $("#batch-progress-wrap"), pf = $("#batch-progress-fill"), resDiv = $("#batch-results");
+
+  runBtn.disabled = true;
+  cancelBtn.style.display = "inline-flex";
+  pw.style.display = "block";
+  pf.style.width = "0%";
+  if (urlsList === undefined) {
+    resDiv.innerHTML = "";
+    lastBatch = [];
+  }
+  batchAbort = new AbortController();
+
+  let completed = 0;
+  const total = urlsList.length;
+
+  const tasks = urlsList.map((target, idx) => async () => {
+    if (batchAbort.signal.aborted) return null;
+    const t0 = performance.now();
+    let status = 0, size = 0, elapsed = 0, ctype = "", output_text = "", blob = null, objUrl = null;
+
+    try {
+      const res = await fetch("/api/proxy?" + new URLSearchParams({ url: target, mode }), { signal: batchAbort.signal });
+      status = res.status;
+      elapsed = Math.round(performance.now() - t0);
+      ctype = (res.headers.get("content-type") || "").toLowerCase();
+      const isMedia = /^(image|video|audio)\//.test(ctype);
+
+      if (isMedia) {
+        blob = await res.blob();
+        size = blob.size;
+        objUrl = URL.createObjectURL(blob);
+        output_text = `[Media Binary: ${fmtBytes(size)}, Type: ${ctype}]`;
+      } else {
+        output_text = await res.text();
+        size = new TextEncoder().encode(output_text).length;
+      }
+
+      const isOk = status >= 200 && status < 300;
+      const item = {
+        id: "b_" + Date.now() + "_" + idx,
+        url: target,
+        status,
+        elapsed_ms: elapsed,
+        size_bytes: size,
+        content_type: ctype,
+        output_text,
+        blob,
+        objUrl,
+        isMedia,
+        isOk,
+      };
+      lastBatch.push(item);
+      const row = renderBatchRow(item);
+      resDiv.appendChild(row);
+      updateBatchStats();
+    } catch (err) {
+      status = err.name === "AbortError" ? 499 : 502;
+      elapsed = Math.round(performance.now() - t0);
+      output_text = String(err.message || err);
+      const item = {
+        id: "b_" + Date.now() + "_" + idx,
+        url: target,
+        status,
+        elapsed_ms: elapsed,
+        size_bytes: 0,
+        content_type: "text/plain",
+        output_text,
+        isMedia: false,
+        isOk: false,
+      };
+      lastBatch.push(item);
+      const row = renderBatchRow(item);
+      resDiv.appendChild(row);
+      updateBatchStats();
+    }
+
+    completed++;
+    pf.style.width = Math.round((completed / total) * 100) + "%";
+    if (delay > 0) await new Promise(r => setTimeout(r, delay));
+    return true;
+  });
+
+  await runWithPool(tasks, concurrency, batchAbort.signal);
+
+  runBtn.disabled = false;
+  cancelBtn.style.display = "none";
+  batchAbort = null;
+  toast("Batch completed!", "ok");
+}
+
+$("#batch-run").addEventListener("click", async () => {
+  const base = $("#batch-urls").value.split("
+").map(u => u.trim()).filter(Boolean);
+  if (!base.length) { toast("Enter at least one URL", "warn"); return; }
+  const repeat = Math.max(1, parseInt($("#batch-repeat").value, 10) || 1);
+  const urls = [];
+  for (let r = 0; r < repeat; r++) for (const u of base) urls.push(u);
+  await executeBatchRun(urls);
 });
-$("#batch-cancel").addEventListener("click",()=>{ if(batchAbort){ batchAbort.abort(); batchAbort=null; toast("Batch cancelled","warn"); } });
-$("#batch-export-json").addEventListener("click",()=>{ if(!lastBatch.length){ toast("Nothing to export","warn"); return; } const b=new Blob([JSON.stringify(lastBatch,null,2)],{type:"application/json"}); const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=`batch-${Date.now()}.json`; a.click(); });
-$("#batch-export-csv").addEventListener("click",()=>{ if(!lastBatch.length){ toast("Nothing to export","warn"); return; } const hdr="url,status,elapsed_ms,size_bytes\n"; const rows=lastBatch.map(r=>`"${r.url.replace(/"/g,'""')}",${r.status},${r.elapsed_ms},${r.size_bytes}`).join("\n"); const b=new Blob([hdr+rows],{type:"text/csv"}); const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=`batch-${Date.now()}.csv`; a.click(); });
+
+$("#batch-cancel").addEventListener("click", () => {
+  if (batchAbort) { batchAbort.abort(); batchAbort = null; toast("Batch cancelled", "warn"); }
+});
+
+// Retry Failed button
+$("#batch-retry")?.addEventListener("click", async () => {
+  const failedUrls = lastBatch.filter(r => !r.isOk).map(r => r.url);
+  if (!failedUrls.length) { toast("No failed URLs to retry", "ok"); return; }
+  toast(`Retrying ${failedUrls.length} failed requests...`, "info");
+  await executeBatchRun(failedUrls);
+});
+
+// Filter Chips
+$("#batch-filter-chips")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-bfilter]");
+  if (!btn) return;
+  $("#batch-filter-chips").querySelectorAll(".mini-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  currentFilter = btn.dataset.bfilter;
+  applyFilters();
+});
+
+// Live Search Input
+$("#batch-search")?.addEventListener("input", (e) => {
+  currentSearch = (e.target.value || "").trim().toLowerCase();
+  applyFilters();
+});
+
+// Export JSON
+$("#batch-export-json").addEventListener("click", () => {
+  if (!lastBatch.length) { toast("Nothing to export", "warn"); return; }
+  const cleanExport = lastBatch.map(({ blob, objUrl, ...rest }) => rest);
+  const b = new Blob([JSON.stringify(cleanExport, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(b);
+  a.download = `auroraproxy-batch-${Date.now()}.json`;
+  a.click();
+});
+
+// Export CSV
+$("#batch-export-csv").addEventListener("click", () => {
+  if (!lastBatch.length) { toast("Nothing to export", "warn"); return; }
+  const hdr = "url,status,elapsed_ms,size_bytes,content_type
+";
+  const rows = lastBatch.map(r => `"${r.url.replace(/"/g, '""')}",${r.status},${r.elapsed_ms},${r.size_bytes},"${r.content_type || ''}"`).join("
+");
+  const b = new Blob([hdr + rows], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(b);
+  a.download = `auroraproxy-batch-${Date.now()}.csv`;
+  a.click();
+});
+
+// Download All Outputs (structured dump)
+$("#batch-download-media")?.addEventListener("click", () => {
+  if (!lastBatch.length) { toast("Nothing to export", "warn"); return; }
+  const dump = {
+    generated_at: new Date().toISOString(),
+    total_records: lastBatch.length,
+    outputs: lastBatch.map(r => ({
+      url: r.url,
+      status: r.status,
+      elapsed_ms: r.elapsed_ms,
+      content_type: r.content_type,
+      size_bytes: r.size_bytes,
+      body: r.output_text,
+    }))
+  };
+  const b = new Blob([JSON.stringify(dump, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(b);
+  a.download = `auroraproxy-full-outputs-${Date.now()}.json`;
+  a.click();
+  toast("Saved all outputs!", "ok");
+});
 
 /* copy buttons */
 $$("[data-copy]").forEach(b=>b.addEventListener("click",()=>{ const code=b.closest(".code").querySelector("code").innerText; navigator.clipboard.writeText(code).then(()=>{ const o=b.textContent; b.textContent="Copied!"; setTimeout(()=>b.textContent=o,1500); }); }));
