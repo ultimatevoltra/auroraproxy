@@ -46,7 +46,7 @@ const CORS_HEADERS = {
 const GUA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-const AZURESERV_GATEWAY = "https://proxykuy.com/api/proxy";
+const PRX_SIGNUP = "https://cdn.proxyium.com/proxyrequest.php";
 
 // Backstop pool of known-good rotating exit nodes (observed live). Used as a
 // fast fallback when the signup endpoint blips, so requests never stall.
@@ -194,15 +194,14 @@ function parseCookies(setCookieHeader, targetNames) {
   const jar = {};
   if (!setCookieHeader) return jar;
   const names = targetNames || ["__cpc", "__cpcPopShown"];
-  const parts = String(setCookieHeader).split(/,(?=\s*[A-Za-z0-9_-]+=)/);
-  for (const part of parts) {
-    const first = part.split(";")[0];
-    const eq = first.indexOf("=");
-    if (eq === -1) continue;
-    const name = first.slice(0, eq).trim();
-    let value = first.slice(eq + 1).trim();
-    if (names.includes(name) && value) {
-      if (!jar[name]) jar[name] = value;
+  for (const name of names) {
+    const re = new RegExp(`(?:^|[,;\\s])${name}=([^;,\\s]+)`, "g");
+    let match;
+    while ((match = re.exec(setCookieHeader)) !== null) {
+      const val = match[1].trim();
+      if (val && val.length > 5) {
+        jar[name] = val;
+      }
     }
   }
   return jar;
@@ -234,11 +233,65 @@ async function httpPost(url, body, headers, timeoutMs) {
 
 // Launch a fresh rotating exit; return { node, cpi, cpc, finalUrl }.
 async function launchExit(target, cc, timeoutMs) {
-  // AzureServ / PlainProxies rotating proxy engine (NOT Proxium!)
+  // 1. signup
+  const body = new URLSearchParams({ type: "", proxy_country: cc || "", url: target });
+  const r1 = await httpPost(
+    PRX_SIGNUP,
+    body.toString(),
+    {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Origin: "https://proxyium.com",
+      Referer: "https://proxyium.com/",
+      "User-Agent": randomUA(),
+    },
+    20000
+  );
+  if (r1.status !== 200) throw new Error("signup status " + r1.status);
+  const html = await r1.text();
+  const m = html.match(/atob\('([^']+)'\)/);
+  if (!m) throw new Error("signup shield missing");
+  const cpi = decodeShield(m[1]);
+  const nodeMatch = cpi.match(/https:\/\/[^/]+/);
+  const node = nodeMatch ? nodeMatch[0] : "";
+
+  // 2. GET the __cpi.php shell -> harvest __cpc cookie + data-r
+  const r2 = await httpGet(
+    cpi,
+    {
+      "User-Agent": randomUA(),
+      Referer: "https://proxyium.com/",
+      Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
+    },
+    "manual",
+    timeoutMs
+  );
+  const page2 = await r2.text();
+  const jar = parseCookies(r2.headers.get("set-cookie") || "", ["__cpc", "__cpcPopShown"]);
+  const cpc = jar.__cpc || "";
+  if (!cpc) throw new Error("no __cpc cookie from exit");
+
+  // data-r carries the real content URL (base64). Fall back to building it.
+  let finalUrl = "";
+  const dm = page2.match(/data-r=["']([^"']+)["']/);
+  if (dm) {
+    try { finalUrl = b64decode(dm[1]); } catch (_) {}
+  }
+  if (!finalUrl) {
+    let u;
+    try { u = new URL(target); } catch (_) { throw new Error("invalid target"); }
+    const origin = u.protocol + "//" + u.host;
+    finalUrl = node + u.pathname + (u.search || "") + (u.search ? "&" : "?") + "__cpo=" + b64Url(origin);
+  }
+
+  return { node, cpi, cpc, finalUrl };
+}
+
+
+async function launchExitAzureServ(target, timeoutMs = 20000) {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), timeoutMs || 25000);
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const r1 = await fetch(AZURESERV_GATEWAY, {
+    const r1 = await fetch("https://proxykuy.com/api/proxy", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -249,17 +302,11 @@ async function launchExit(target, cc, timeoutMs) {
       body: JSON.stringify({ url: target }),
       signal: ctl.signal,
     });
-    if (!r1.ok) throw new Error("gateway signup status " + r1.status);
-    const data1 = await r1.json();
-    const cpi = data1.redirectUrl;
-    if (!cpi) throw new Error("no redirectUrl in gateway response");
-
-    const nodeMatch = cpi.match(/https:\/\/[^/]+/);
-    const node = nodeMatch ? nodeMatch[0] : "https://azureserv.com";
-
-    // 2. GET the __cpi.php shell -> harvest __cpc cookie + data-r
+    if (!r1.ok) throw new Error("azureserv signup " + r1.status);
+    const d1 = await r1.json();
+    const cpi = d1.redirectUrl;
+    if (!cpi) throw new Error("no redirectUrl");
     const r2 = await fetch(cpi, {
-      method: "GET",
       headers: {
         "User-Agent": randomUA(),
         Referer: "https://proxykuy.com/",
@@ -267,25 +314,23 @@ async function launchExit(target, cc, timeoutMs) {
       },
       signal: ctl.signal,
     });
+    const sc = r2.headers.get("set-cookie") || "";
+    let cpc = "";
+    const m = sc.match(/__cpc=([^;]+)/);
+    if (m && m[1].length > 5) cpc = m[1];
+    const sParam = new URL(cpi).searchParams.get("s");
     const page2 = await r2.text();
-    const setCookie = r2.headers.get("set-cookie") || "";
-    const jar = parseCookies(setCookie, ["__cpc", "__cpcPopShown"]);
-    const cpc = jar.__cpc || "";
-
-    // 3. Decode data-r to get the real content URL
     let finalUrl = "";
     const dm = page2.match(/data-r=["']([^"']+)["']/);
     if (dm) {
-      try { finalUrl = Buffer.from(dm[1], "base64").toString("utf-8"); } catch (_) {}
+      try { finalUrl = b64decode(dm[1]); } catch (_) {}
     }
-    if (!finalUrl) {
-      let u;
-      try { u = new URL(target); } catch (_) { throw new Error("invalid target"); }
-      const origin = u.protocol + "//" + u.host;
-      finalUrl = node + u.pathname + (u.search || "") + (u.search ? "&" : "?") + "__cpo=" + b64Url(origin);
-    }
-
-    return { node, cpi, cpc, finalUrl };
+    return {
+      node: "https://azureserv.com",
+      cpi,
+      cpc: cpc || sParam || "",
+      finalUrl: finalUrl || cpi
+    };
   } finally {
     clearTimeout(t);
   }
@@ -294,8 +339,9 @@ async function launchExit(target, cc, timeoutMs) {
 // Retry wrapper: try a fresh proxyium signup up to N times, then fall back
 // to the cached exit-node pool so a transient signup outage never stalls a
 // request. Returns a `{ node, cpi, cpc, finalUrl }` exit or throws.
-async function launchExitWithRetry(target, cc, timeoutMs, attempts = 3) {
+async function launchExitWithRetry(target, cc, timeoutMs, attempts = 2) {
   let lastErr = "";
+  // 1. Primary: Try Proxyium exit nodes
   for (let i = 0; i < attempts; i++) {
     try {
       return await launchExit(target, cc, timeoutMs);
@@ -303,7 +349,13 @@ async function launchExitWithRetry(target, cc, timeoutMs, attempts = 3) {
       lastErr = e && e.message ? e.message : String(e);
     }
   }
-  // Fall back to the cached pool: pick a node and build a direct final URL.
+  // 2. Secondary: Try AzureServ / PlainProxies rotating exit
+  try {
+    return await launchExitAzureServ(target, timeoutMs);
+  } catch (e) {
+    lastErr = e && e.message ? e.message : String(e);
+  }
+  // 3. Fall back to cached pool node
   const node = EXIT_NODE_POOL[Math.floor(Math.random() * EXIT_NODE_POOL.length)];
   let u;
   try { u = new URL(target); } catch (_) { throw new Error(lastErr || "invalid target"); }
@@ -315,13 +367,14 @@ async function launchExitWithRetry(target, cc, timeoutMs, attempts = 3) {
 
 // Fetch REAL content through the exit node using the sticky __cpc session.
 async function fetchThroughExit(exit, ctl, range) {
+  const cookieVal = exit.cpc ? `__cpc=${exit.cpc}; __cpcPopShown=1` : "";
   const r = await fetch(exit.finalUrl, {
     method: "GET",
     headers: {
       "User-Agent": randomUA(),
       Accept: "*/*",
-      Referer: exit.cpi || "https://azureserv.com/",
-      Cookie: "__cpc=" + encodeURIComponent(exit.cpc),
+      Referer: exit.cpi || "https://proxyium.com/",
+      ...(cookieVal ? { Cookie: cookieVal } : {}),
       ...(range ? { Range: range } : {}),
     },
     redirect: "follow",
@@ -511,7 +564,7 @@ async function route(request, method) {
         headers: {
           "User-Agent": randomUA(),
           Accept: "*/*",
-          Referer: exit.cpi || "https://azureserv.com/",
+          Referer: "https://proxyium.com/",
           Cookie: "__cpc=" + encodeURIComponent(exit.cpc),
           ...(request.headers.get("range") ? { Range: request.headers.get("range") } : {}),
         },
